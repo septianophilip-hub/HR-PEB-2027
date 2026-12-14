@@ -660,9 +660,67 @@ def tampilkan_kartu_bayar(b, kunci, tampil_sub=False, awalan=""):
                    "Simpan di SharePoint, OneDrive, atau Google Drive lalu tautkan lagi di Excel.")
 
 
+# Titik wilayah kerja. Koordinat Ande-Ande Lumut dari data lapangan (sekitar 5,47 LU, 105,85 BT).
+# Koordinat Bawean adalah perkiraan area Lapangan Camar (Laut Jawa bagian timur, sekitar 90 km dari Surabaya).
+# Kalau Anda punya koordinat yang lebih tepat, cukup ubah angka lat dan lon di bawah ini.
+WILAYAH_KERJA = [
+    {"kode": "PEB", "nama": "WK Bawean", "perusahaan": "PT Prima Energi Bawean (PEB)",
+     "lapangan": "Lapangan Camar",
+     "lokasi": "Laut Jawa bagian timur, sekitar 90 km dari Surabaya",
+     "lat": -6.3, "lon": 113.1},
+    {"kode": "PENN", "nama": "WK Ande-Ande Lumut", "perusahaan": "Prima Energy Northwest Natuna (PENN)",
+     "lapangan": "Lapangan Ande-Ande Lumut (blok Northwest Natuna)",
+     "lokasi": "Laut Natuna Barat, dekat perbatasan Malaysia",
+     "lat": 5.4744, "lon": 105.8466},
+]
+
+
+def tampilkan_peta(pt_aktif=""):
+    st.markdown("#### 📍 Wilayah Kerja Kami")
+    df = pd.DataFrame(WILAYAH_KERJA)
+    df["label"] = df["nama"]
+    df["warna"] = df["kode"].apply(lambda k: [245, 166, 35, 235] if k == pt_aktif else [58, 160, 255, 225])
+    df["radius"] = df["kode"].apply(lambda k: 13 if k == pt_aktif else 10)
+    try:
+        import pydeck as pdk
+        titik = pdk.Layer("ScatterplotLayer", data=df, get_position="[lon, lat]", get_fill_color="warna",
+                          get_radius="radius", radius_units="pixels", pickable=True, stroked=True,
+                          get_line_color=[255, 255, 255], line_width_min_pixels=2)
+        teks = pdk.Layer("TextLayer", data=df, get_position="[lon, lat]", get_text="label", get_size=15,
+                         get_color=[255, 255, 255, 255], get_pixel_offset=[0, -26])
+        deck = pdk.Deck(
+            layers=[titik, teks],
+            initial_view_state=pdk.ViewState(latitude=-1.5, longitude=117.5, zoom=3.9, pitch=0),
+            map_provider="carto", map_style="dark",
+            tooltip={"html": "<b>{nama}</b><br/>{perusahaan}<br/>{lapangan}<br/>{lokasi}",
+                     "style": {"backgroundColor": "#0e1a2b", "color": "#ffffff"}})
+        st.pydeck_chart(deck, height=500)
+    except Exception:
+        st.map(df[["lat", "lon"]], zoom=4)
+    if pt_aktif:
+        st.caption(f"🟠 Perusahaan yang sedang dipilih: {pt_aktif}.  🔵 Wilayah kerja lainnya. Arahkan kursor ke titik untuk melihat detailnya.")
+    else:
+        st.caption("Arahkan kursor ke titik untuk melihat detail wilayah kerja.")
+    kolom_wk = st.columns(len(WILAYAH_KERJA))
+    for kol, wk in zip(kolom_wk, WILAYAH_KERJA):
+        garis = KUNING if wk["kode"] == pt_aktif else GRID
+        with kol:
+            st.markdown(
+                f'<div class="fm-card" style="border-color:{garis}"><div class="fm-top"><span class="fm-name">{html.escape(wk["nama"])}</span>'
+                f'<span class="fm-line">{html.escape(wk["kode"])}</span></div>'
+                f'<div class="fm-row"><span>Operator</span><b>{html.escape(wk["perusahaan"])}</b></div>'
+                f'<div class="fm-row"><span>Lapangan</span><b>{html.escape(wk["lapangan"])}</b></div>'
+                f'<div class="fm-row"><span>Lokasi</span><b>{html.escape(wk["lokasi"])}</b></div>'
+                f'<div class="fm-row"><span>Koordinat (perkiraan)</span><b>{abs(wk["lat"]):.2f}° {"LU" if wk["lat"] >= 0 else "LS"}, {wk["lon"]:.2f}° BT</b></div></div>',
+                unsafe_allow_html=True)
+
+
 # =====================================================================
 #  UPLOAD
 # =====================================================================
+halaman = st.radio("Menu", ["🏠 Home", "💰 Budget"], horizontal=True, key="menu_halaman", label_visibility="collapsed")
+HOME = halaman.startswith("🏠")
+
 kepala = st.container()
 st.caption("Upload file Excel monitoring Anda. Data hanya dibaca sementara dan tidak disimpan di server.")
 
@@ -671,8 +729,12 @@ def tampilkan_kepala(pt):
     with kepala:
         kiri, kanan = st.columns([4, 1])
         with kiri:
-            st.title("👋 Halo Philip" + (f" - {pt}" if pt else ""))
-            st.subheader(f"HR {pt} 2027 · RKA Budget Tracker" if pt else "HR 2027 · RKA Budget Tracker")
+            if HOME:
+                st.title("👋 Halo Philip")
+                st.subheader("Budget RKA 2027")
+            else:
+                st.title("👋 Halo Philip" + (f" - {pt}" if pt else ""))
+                st.subheader(f"HR {pt} 2027 · RKA Budget Tracker" if pt else "HR 2027 · RKA Budget Tracker")
         with kanan:
             st.markdown(
                 f'<div style="display:flex;justify-content:flex-end"><div class="logo-box">'
@@ -685,6 +747,8 @@ files = st.file_uploader("Upload file Excel PEB dan PENN (boleh dua sekaligus)",
 if not files:
     tampilkan_kepala("")
     st.info("Silakan upload file Excel dulu. Anda bisa upload Excel PEB dan PENN sekaligus.")
+    if HOME:
+        tampilkan_peta("")
     st.stop()
 
 hasil_file = [proses_excel(f.getvalue(), f.name, VERSI_PARSER) for f in files]
@@ -716,6 +780,8 @@ if duplikat:
 if not penetapan:
     tampilkan_kepala("")
     st.info("Nama perusahaan belum terdeteksi. Buka 'File yang diupload' lalu pilih PEB atau PENN untuk tiap file.")
+    if HOME:
+        tampilkan_peta("")
     st.stop()
 
 tersedia = [p for p in ["PEB", "PENN"] if p in penetapan]
@@ -728,6 +794,13 @@ tampilkan_kepala(PERUSAHAAN)
 h = hasil_file[penetapan[PERUSAHAAN]]
 if h["error"]:
     st.error(h["error"])
+    if HOME:
+        tampilkan_peta(PERUSAHAAN)
+    st.stop()
+
+if HOME:
+    st.success(f"Perusahaan yang dipilih: **{PERUSAHAAN}**. Buka menu **💰 Budget** untuk melihat dashboard budgetnya.")
+    tampilkan_peta(PERUSAHAAN)
     st.stop()
 
 data, trx, tak_terpetakan = h["data"], h["trx"], h["tak"]
